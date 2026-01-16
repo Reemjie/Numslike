@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Nums by Reemjie</title>
+<style>
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  text-align: center;
+  background: #0b0b0f;
+  color: #eaeaea;
+}
+h1 { color: #b026ff; text-shadow: 0 0 8px #b026ff; }
+
+#current {
+  font-size: 64px;
+  color: #00ffff;
+  font-weight: bold;
+  animation: pulse 1.2s infinite;
+  text-shadow: 0 0 8px #00ffff, 0 0 16px #00ffff, 0 0 24px #00ffff;
+  background: rgba(0,255,255,0.1);
+  border: 2px solid #00ffff;
+  border-radius: 8px;
+  padding: 12px 24px;
+  display: inline-block;
+}
+
+@keyframes pulse {
+  0% { text-shadow:0 0 8px #00ffff,0 0 16px #00ffff,0 0 24px #00ffff; transform:scale(1); }
+  50% { text-shadow:0 0 18px #00ffff,0 0 36px #00ffff,0 0 54px #00ffff; transform:scale(1.3); }
+  100% { text-shadow:0 0 8px #00ffff,0 0 16px #00ffff,0 0 24px #00ffff; transform:scale(1); }
+}
+
+button { background: transparent; color: #00e5ff; border: 2px solid #00e5ff; padding: 8px 16px; cursor: pointer; margin:6px; box-shadow: 0 0 8px #00e5ff;}
+button:hover { background: #00e5ff; color: #000; }
+
+input { background: #111; border:2px solid #555; color:#eaeaea; padding:8px; width:150px; text-align:center; margin:3px;}
+
+.board { display:grid; grid-template-columns: repeat(20, 1fr); gap:6px; margin:20px; }
+
+.cell { height:48px; border:1px solid #2a2a2a; display:flex; align-items:center; justify-content:center; user-select:none; }
+.valid { background:#39ff14; color:#000; cursor:pointer; box-shadow:0 0 8px #39ff14; }
+.invalid { background:#1f1f1f; }
+.filled { color:#eaeaea; font-weight:bold; text-shadow:0 0 6px #00e5ff; }
+
+.placed { animation: pop 0.25s ease-out; }
+@keyframes pop {0%{transform:scale(0.6);box-shadow:0 0 0 #39ff14;}60%{transform:scale(1.2);box-shadow:0 0 20px #39ff14;}100%{transform:scale(1);box-shadow:0 0 8px #39ff14;}}
+
+@keyframes shake {0%{transform:translateX(0);}25%{transform:translateX(-6px);}50%{transform:translateX(6px);}75%{transform:translateX(-6px);}100%{transform:translateX(0);}}
+.shake { animation:shake 0.4s; }
+</style>
+</head>
+
+<body>
+
+<h1>Nums by Reemjie</h1>
+
+<div id="startScreen">
+  <input id="playerName" placeholder="Username" />
+  <button onclick="startGame()">Start</button>
+  <p>Enter your username to start the game.</p>
+</div>
+
+<div id="gameScreen" style="display:none;">
+  <h2 id="current"></h2>
+  <p>Score : <span id="score">0</span></p>
+  <button onclick="restart()">Restart</button>
+
+  <div class="board" id="board"></div>
+
+  <p id="status"></p>
+
+  <div id="leaderboard" style="margin-top:20px;">
+    <h3>Leaderboard</h3>
+    <ul id="scoreList"></ul>
+  </div>
+</div>
+
+<audio id="clickSound">
+  <source src="https://assets.mixkit.co/sfx/preview/mixkit-select-click-1109.mp3">
+</audio>
+
+<script>
+const SIZE = 20;
+
+let board, current, gameOver, lastPlacedIndex;
+let consecutivePlacements = 0;
+let totalScore = 0;
+let startTime;
+let usedNumbers = new Set();
+let playerPseudo = "";
+
+// ---------- Fonctions ----------
+function randomUniqueNumber() {
+  if(usedNumbers.size >= 999) return null;
+  let num;
+  do { num = Math.floor(Math.random()*999)+1; } while(usedNumbers.has(num));
+  usedNumbers.add(num);
+  return num;
+}
+
+function isValidMove(i,x){
+  if(board[i]!==null) return false;
+  for(let l=i-1;l>=0;l--) if(board[l]!==null && board[l]>x) return false;
+  for(let r=i+1;r<SIZE;r++) if(board[r]!==null && board[r]<x) return false;
+  return true;
+}
+
+function canPlace(x){ return board.some((_,i)=>isValidMove(i,x)); }
+
+// ---------- Placement ----------
+function place(i){
+  if(!isValidMove(i,current) || gameOver && !canPlace(current)) return;
+
+  board[i] = current;
+  lastPlacedIndex = i;
+  consecutivePlacements++;
+
+  // Score exponentiel + bonus rapidité
+  let elapsed = (Date.now()-startTime)/1000;
+  let speedBonus = Math.max(1, 60/elapsed);
+  let placementScore = Math.round(10 * Math.pow(2, consecutivePlacements-1) * speedBonus);
+  totalScore += placementScore;
+  document.getElementById("score").innerText = totalScore;
+
+  document.getElementById("clickSound").currentTime=0;
+  document.getElementById("clickSound").play();
+
+  current = randomUniqueNumber();
+
+  if(!canPlace(current) && !gameOver){
+    gameOver = true;
+    document.body.classList.add("shake");
+    setTimeout(()=>document.body.classList.remove("shake"),400);
+    document.getElementById("status").innerText="Game Over !";
+
+    // Sauvegarde automatique du score
+    saveScore(playerPseudo);
+  }
+
+  render();
+}
+
+// ---------- Leaderboard ----------
+function saveScore(pseudo){
+  let scores = JSON.parse(localStorage.getItem("numsScores") || "{}");
+  if(!scores["default"]) scores["default"] = [];
+  scores["default"].push({ pseudo: pseudo, score: totalScore });
+  scores["default"] = scores["default"].sort((a,b)=>b.score - a.score).slice(0,5);
+  localStorage.setItem("numsScores", JSON.stringify(scores));
+  renderLeaderboard();
+}
+
+function renderLeaderboard(){
+  const ul = document.getElementById("scoreList");
+  ul.innerHTML = "";
+  let scores = JSON.parse(localStorage.getItem("numsScores") || "{}");
+  if(scores["default"]){
+    scores["default"].forEach((entry,i)=>{
+      const li = document.createElement("li");
+      li.innerText = `${i+1}. ${entry.pseudo} : ${entry.score} pts`;
+      ul.appendChild(li);
+    });
+  } else {
+    ul.innerHTML = "<li>No score</li>";
+  }
+}
+
+// ---------- Affichage ----------
+function render(){
+  document.getElementById("current").innerText = gameOver?"Game Over":"Number : "+current;
+  document.getElementById("score").innerText = totalScore;
+
+  const el=document.getElementById("board");
+  el.className = gameOver?"board gameover":"board";
+  el.innerHTML="";
+
+  board.forEach((v,i)=>{
+    const cell=document.createElement("div");
+    cell.className="cell";
+
+    if(v!==null){
+      cell.innerText=v;
+      cell.classList.add("invalid","filled");
+      if(i===lastPlacedIndex) cell.classList.add("placed");
+    }else if(isValidMove(i,current) && !gameOver){
+      cell.classList.add("valid");
+      cell.onclick=()=>place(i);
+    }else{cell.classList.add("invalid");}
+
+    el.appendChild(cell);
+  });
+}
+
+// ---------- Start ----------
+function startGame(){
+  const input = document.getElementById("playerName").value.trim();
+  if(!input){
+    alert("Please enter a username to begin !");
+    return;
+  }
+  playerPseudo = input;
+  document.getElementById("startScreen").style.display="none";
+  document.getElementById("gameScreen").style.display="block";
+  restart();
+}
+
+// ---------- Restart ----------
+function restart(){
+  board = Array(SIZE).fill(null);
+  consecutivePlacements=0;
+  totalScore=0;
+  startTime = Date.now();
+  usedNumbers = new Set();
+  current = randomUniqueNumber();
+  gameOver=false;
+  lastPlacedIndex=null;
+  document.getElementById("status").innerText="";
+  renderLeaderboard();
+  render();
+}
+</script>
+
+</body>
+</html>
